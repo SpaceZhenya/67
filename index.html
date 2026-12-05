@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>3D Warrior</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #1a1a22; font-family: sans-serif; }
+  #ui { position: absolute; top: 15px; left: 15px; color: #eee; z-index: 10; }
+  #ui h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: 2px; }
+  #ui p { margin: 2px 0; font-size: 13px; opacity: 0.8; }
+  button {
+    margin-top: 8px; margin-right: 6px; padding: 8px 14px; border: none; border-radius: 4px;
+    background: #b8860b; color: #fff; font-weight: bold; cursor: pointer;
+  }
+  button:hover { background: #d4a017; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="ui">
+  <h1>⚔ WARRIOR</h1>
+  <p>Drag to rotate · Scroll to zoom</p>
+  <p>Press SPACE to attack</p>
+  <button id="attackBtn">Attack</button>
+  <button id="exportBtn">Download .glb</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+// ---------- Scene setup ----------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1a22);
+scene.fog = new THREE.Fog(0x1a1a22, 6, 14);
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(2.2, 1.8, 3.2);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.0, 0);
+controls.enableDamping = true;
+controls.minDistance = 1.5;
+controls.maxDistance = 8;
+
+// ---------- Lights ----------
+scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x3a2a1a, 0.6));
+
+const sun = new THREE.DirectionalLight(0xfff1dd, 2.2);
+sun.position.set(3, 5, 3);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -2; sun.shadow.camera.right = 2;
+sun.shadow.camera.top = 3;   sun.shadow.camera.bottom = -1;
+scene.add(sun);
+
+const rim = new THREE.DirectionalLight(0x6688ff, 1.2);
+rim.position.set(-3, 3, -3);
+scene.add(rim);
+
+// ---------- Ground ----------
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(6, 64),
+  new THREE.MeshStandardMaterial({ color: 0x2b2b30, roughness: 1 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const ring = new THREE.Mesh(
+  new THREE.RingGeometry(0.9, 0.95, 64),
+  new THREE.MeshBasicMaterial({ color: 0xb8860b, side: THREE.DoubleSide })
+);
+ring.rotation.x = -Math.PI / 2;
+ring.position.y = 0.005;
+scene.add(ring);
+
+// ---------- Materials ----------
+const M = {
+  skin:    new THREE.MeshStandardMaterial({ color: 0xc68a64, roughness: 0.7 }),
+  steel:   new THREE.MeshStandardMaterial({ color: 0xa8adb5, metalness: 0.9, roughness: 0.3 }),
+  darkSteel: new THREE.MeshStandardMaterial({ color: 0x55595f, metalness: 0.85, roughness: 0.4 }),
+  gold:    new THREE.MeshStandardMaterial({ color: 0xd4a017, metalness: 1.0, roughness: 0.25 }),
+  leather: new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.8 }),
+  cloth:   new THREE.MeshStandardMaterial({ color: 0x8b1a1a, roughness: 0.9, side: THREE.DoubleSide }),
+  wood:    new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.85 }),
+  dark:    new THREE.MeshStandardMaterial({ color: 0x111111 }),
+  crest:   new THREE.MeshStandardMaterial({ color: 0xaa1111, roughness: 1 }),
+};
+
+// ---------- Helpers ----------
+function add(geo, mat, parent, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
+}
+function pivot(parent, x = 0, y = 0, z = 0) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  parent.add(g);
+  return g;
+}
+// Cylinder whose top sits at the origin (hangs downward) – ideal for limbs
+function limbGeo(length, rTop, rBottom) {
+  const g = new THREE.CylinderGeometry(rTop, rBottom, length, 16);
+  g.translate(0, -length / 2, 0);
+  return g;
+}
+
+// ---------- Warrior ----------
+const warrior = new THREE.Group();
+warrior.name = 'Warrior';
+scene.add(warrior);
+
+// ===== Hips & legs =====
+const hips = pivot(warrior, 0, 0.95, 0);
+
+add(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 20), M.leather, hips);       // belt
+add(new THREE.BoxGeometry(0.1, 0.08, 0.04), M.gold, hips, 0, 0, 0.2);      // buckle
+
+// Armored skirt (tassets)
+for (let i = 0; i < 8; i++) {
+  const a = (i / 8) * Math.PI * 2;
+  const t = add(new THREE.BoxGeometry(0.11, 0.22, 0.02), M.leather, hips,
+    Math.sin(a) * 0.21, -0.14, Math.cos(a) * 0.21);
+  t.rotation.y = a;
+  t.rotation.x = 0.12;
+  add(new THREE.BoxGeometry(0.11, 0.02, 0.025), M.gold, t, 0, -0.1, 0);
+}
+
+function makeLeg(side) {
+  const hip = pivot(hips, side * 0.1, -0.03, 0);
+  add(limbGeo(0.45, 0.085, 0.07), M.leather, hip);
+  const knee = pivot(hip, 0, -0.45, 0);
+  add(new THREE.SphereGeometry(0.075, 16, 12), M.steel, knee);             // knee cap
+  add(limbGeo(0.42, 0.07, 0.055), M.skin, knee);
+  // Greave (shin armor)
+  const greave = add(limbGeo(0.3, 0.075, 0.062), M.steel, knee, 0, -0.06, 0.01);
+  greave.scale.z = 1.1;
+  // Boot
+  const boot = add(new THREE.BoxGeometry(0.12, 0.09, 0.22), M.leather, knee, 0, -0.42, 0.04);
+  boot.castShadow = true;
+  return { hip, knee };
+}
+const legL = makeLeg(1);
+const legR = makeLeg(-1);
+legL.hip.rotation.x = -0.05; legR.hip.rotation.x = 0.1;
+
+// ===== Torso =====
+const torso = pivot(warrior, 0, 0.95, 0);
+
+const abdomen = add(new THREE.CylinderGeometry(0.19, 0.18, 0.28, 20), M.leather, torso, 0, 0.17, 0);
+abdomen.scale.z = 0.75;
+
+const chest = add(new THREE.CylinderGeometry(0.27, 0.2, 0.38, 24), M.steel, torso, 0, 0.47, 0);
+chest.scale.z = 0.7;
+
+// Chest decoration
+add(new THREE.BoxGeometry(0.03, 0.3, 0.02), M.gold, torso, 0, 0.47, 0.17);
+const emblem = add(new THREE.TorusGeometry(0.06, 0.012, 8, 24), M.gold, torso, 0, 0.5, 0.175);
+add(new THREE.TorusGeometry(0.255, 0.015, 8, 32), M.gold, torso, 0, 0.65, 0).rotation.x = Math.PI / 2;
+torso.children.at(-1).scale.y = 0.7;
+
+// Neck
+add(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 12), M.skin, torso, 0, 0.71, 0);
+
+// ===== Head =====
+const head = pivot(torso, 0, 0.86, 0);
+add(new THREE.SphereGeometry(0.12, 24, 18), M.skin, head);
+// Eyes & beard
+add(new THREE.SphereGeometry(0.015, 8, 8), M.dark, head, 0.04, 0.01, 0.11);
+add(new THREE.SphereGeometry(0.015, 8, 8), M.dark, head, -0.04, 0.01, 0.11);
+const beard = add(new THREE.SphereGeometry(0.09, 16, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+  new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 1 }), head, 0, -0.03, 0.04);
+beard.scale.set(1, 1.1, 0.9);
+
+// Helmet
+add(new THREE.SphereGeometry(0.14, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), M.steel, head, 0, 0.02, 0);
+const rimH = add(new THREE.TorusGeometry(0.14, 0.015, 8, 32), M.gold, head, 0, 0.025, 0);
+rimH.rotation.x = Math.PI / 2;
+add(new THREE.BoxGeometry(0.025, 0.1, 0.02), M.steel, head, 0, -0.01, 0.135);   // nose guard
+// Cheek guards
+for (const s of [1, -1]) {
+  const c = add(new THREE.BoxGeometry(0.02, 0.12, 0.09), M.steel, head, s * 0.125, -0.04, 0.05);
+  c.rotation.y = s * 0.3;
+}
+// Crest
+const crest = add(new THREE.TorusGeometry(0.15, 0.03, 8, 24, Math.PI), M.crest, head, 0, 0.04, 0);
+crest.rotation.y = Math.PI / 2;
+crest.scale.set(1, 1.1, 1);
+
+// ===== Arms =====
+function makeArm(side) {
+  const shoulder = pivot(torso, side * 0.31, 0.6, 0);
+  // Pauldron
+  const p = add(new THREE.SphereGeometry(0.11, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.steel, shoulder, side * 0.02, 0.0, 0);
+  p.scale.set(1.15, 0.9, 1);
+  p.rotation.z = -side * 0.4;
+  const p2 = add(new THREE.SphereGeometry(0.115, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.gold, shoulder, side * 0.02, -0.01, 0);
+  p2.scale.set(1.1, 0.4, 0.95);
+  p2.rotation.z = -side * 0.4;
+
+  add(limbGeo(0.32, 0.065, 0.055), M.skin, shoulder);
+  const elbow = pivot(shoulder, 0, -0.32, 0);
+  add(new THREE.SphereGeometry(0.055, 12, 10), M.skin, elbow);
+  add(limbGeo(0.28, 0.055, 0.045), M.skin, elbow);
+  add(limbGeo(0.18, 0.064, 0.056), M.leather, elbow, 0, -0.08, 0);   // bracer
+  const hand = pivot(elbow, 0, -0.3, 0);
+  add(new THREE.SphereGeometry(0.05, 12, 10), M.leather, hand);
+  return { shoulder, elbow, hand };
+}
+const armR = makeArm(-1);   // sword arm
+const armL = makeArm(1);    // shield arm
+
+// Pose
+armR.shoulder.rotation.set(0.2, 0, -0.15);
+armR.elbow.rotation.x = -1.2;
+armL.shoulder.rotation.set(-0.2, 0, 0.25);
+armL.elbow.rotation.x = -1.3;
+
+// ===== Sword =====
+const sword = pivot(armR.hand);
+sword.rotation.x = Math.PI / 2;   // blade along hand's forward axis
+add(new THREE.CylinderGeometry(0.02, 0.02, 0.16, 10), M.leather, sword, 0, 0, 0);          // grip
+add(new THREE.SphereGeometry(0.03, 12, 10), M.gold, sword, 0, -0.1, 0);                     // pommel
+add(new THREE.BoxGeometry(0.24, 0.03, 0.04), M.gold, sword, 0, 0.09, 0);                    // crossguard
+add(new THREE.BoxGeometry(0.06, 0.8, 0.012), M.steel, sword, 0, 0.5, 0);                    // blade
+add(new THREE.BoxGeometry(0.012, 0.7, 0.016), M.darkSteel, sword, 0, 0.45, 0);              // fuller
+const tip = add(new THREE.ConeGeometry(0.043, 0.12, 4), M.steel, sword, 0, 0.96, 0);
+tip.rotation.y = Math.PI / 4;
+tip.scale.z = 0.25;
+
+// ===== Shield =====
+const shield = pivot(armL.elbow, 0.08, -0.17, 0);
+shield.rotation.set(0, 0, -Math.PI / 2);
+shield.rotateX(-0.5);
+add(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 40), M.wood, shield);
+const sRim = add(new THREE.TorusGeometry(0.34, 0.022, 10, 48), M.steel, shield);
+sRim.rotation.x = Math.PI / 2;
+add(new THREE.SphereGeometry(0.08, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.steel, shield, 0, 0.02, 0); // boss
+// Gold rays
+for (let i = 0; i < 8; i++) {
+  const a = (i / 8) * Math.PI * 2;
+  const r = add(new THREE.BoxGeometry(0.02, 0.01, 0.2), M.gold, shield,
+    Math.sin(a) * 0.2, 0.022, Math.cos(a) * 0.2);
+  r.rotation.y = a;
+}
+
+// ===== Cape =====
+const capeGeo = new THREE.PlaneGeometry(0.55, 1.15, 12, 24);
+capeGeo.translate(0, -0.575, 0);
+const capeBase = capeGeo.attributes.position.array.slice();
+const cape = add(capeGeo, M.cloth, torso, 0, 0.64, -0.17);
+cape.rotation.x = 0.12;
+
+// Shadows for every mesh
+warrior.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+
+// ---------- Attack animation ----------
+let attackTime = -1;
+function attack() { if (attackTime < 0) attackTime = 0; }
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); attack(); } });
+document.getElementById('attackBtn').onclick = attack;
+
+// ---------- Export GLB ----------
+document.getElementById('exportBtn').onclick = () => {
+  new GLTFExporter().parse(warrior, result => {
+    const blob = new Blob([result], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'warrior.glb';
+    a.click();
+  }, err => console.error(err), { binary: true });
+};
+
+// ---------- Animate ----------
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  const t = clock.elapsedTime;
+
+  // Breathing / idle
+  const breath = Math.sin(t * 2);
+  torso.position.y = 0.95 + breath * 0.005;
+  chest.scale.x = 1 + breath * 0.015;
+  head.rotation.y = Math.sin(t * 0.5) * 0.15;
+  armL.shoulder.rotation.x = -0.2 + breath * 0.02;
+
+  // Sword: idle or attack
+  if (attackTime >= 0) {
+    attackTime += dt;
+    const d = 0.7;
+    const p = Math.min(attackTime / d, 1);
+    // wind up then slash
+    const swing = p < 0.35
+      ? THREE.MathUtils.lerp(0.2, -2.6, p / 0.35)
+      : THREE.MathUtils.lerp(-2.6, 0.9, Math.min((p - 0.35) / 0.25, 1)) * (p < 0.6 ? 1 : 1 - (p - 0.6) / 0.4) + 0.2 * (p < 0.6 ? 0 : (p - 0.6) / 0.4);
+    armR.shoulder.rotation.x = swing;
+    torso.rotation.y = Math.sin(p * Math.PI) * -0.4;
+    if (p >= 1) { attackTime = -1; torso.rotation.y = 0; }
+  } else {
+    armR.shoulder.rotation.x = 0.2 + Math.sin(t * 1.3) * 0.04;
+  }
+
+  // Cape wave
+  const pos = capeGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = capeBase[i * 3], y = capeBase[i * 3 + 1];
+    const depth = -y; // 0 at top, ~1.15 at bottom
+    pos.array[i * 3 + 2] = capeBase[i * 3 + 2]
+      - depth * 0.12
+      + Math.sin(t * 2.5 + y * 4 + x * 3) * 0.035 * depth;
+  }
+  pos.needsUpdate = true;
+  capeGeo.computeVertexNormals();
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
